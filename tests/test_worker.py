@@ -65,3 +65,6 @@ def test_worker_loop_publishes_state_and_records(monkeypatch, tmp_path):
     assert len(lines) == 41 and lines[0].startswith("t,tracked")
     tracked = {float(line.split(",")[1]) for line in lines[1:]}
     assert tracked == {0.0, 1.0}                 # 見失ったフレームも記録されている
+    home, version = shared.get_home()            # 起動直後の目の位置が「正面」として決まる
+    assert version == 1 and home is not None and home[2] > 300
+    assert np.allclose((w.smoother.default[:3] + w.smoother.default[3:]) / 2, home)   # 見失ったらここへ戻る

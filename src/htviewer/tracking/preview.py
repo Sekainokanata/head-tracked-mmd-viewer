@@ -33,6 +33,7 @@ class PreviewInfo:
     message: str = ""
     update_hz: float = 0.0        # 直近 1 秒に顔を検出できた回数
     jitter: tuple[float, float] | None = None   # 直近 1 秒の視点の揺れ幅（横・縦, 奥行き）[mm]
+    home_mm: np.ndarray | None = None   # 正面とみなしている目の位置（未設定なら None）
 
 
 class PreviewDrawer:
@@ -93,7 +94,8 @@ class PreviewDrawer:
         bottom = h - 74
         img[bottom:] = (img[bottom:] * 0.4).astype(np.uint8)
         e = info.eye_mm
-        _text(img, f"Eye(mm): X={e[0]:+7.1f}  Y={e[1]:+7.1f}  Z={e[2]:6.1f}", (10, bottom + 22), WHITE)
+        front = "Front: setting..." if info.home_mm is None else f"Front: X={info.home_mm[0]:+.0f} Y={info.home_mm[1]:+.0f}"
+        _text(img, f"Eye(mm): X={e[0]:+7.1f}  Y={e[1]:+7.1f}  Z={e[2]:6.1f}   {front}", (10, bottom + 22), WHITE)
         m = info.measurement
         if m is not None:
             iris = f"{m.iris_distance_mm / 10:5.1f} cm" if np.isfinite(m.iris_distance_mm) else "--"

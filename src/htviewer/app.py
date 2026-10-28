@@ -16,7 +16,7 @@ import numpy as np
 
 from htviewer.config import Config, load_config
 from htviewer.mmd import loader
-from htviewer.render.projection import ScreenRect, clamp_eye, monitor_size_mm, window_rect_mm
+from htviewer.render.projection import ScreenRect, clamp_eye, front_offset, monitor_size_mm, window_rect_mm
 from htviewer.render.renderer import Renderer, ViewParams
 from htviewer.render.window import TITLE, Window
 from htviewer.shared import ScreenGeometry, Shared, default_eye_state
@@ -36,6 +36,7 @@ class App:
         log.info("OpenGL: %s / %s", self.ctx.info.get("GL_RENDERER"), self.ctx.info.get("GL_VERSION"))
         self.renderer = Renderer(self.ctx, cfg)
         self.view = ViewParams(show_room=bool(cfg.get("render.room", True)),
+                               show_grid=bool(cfg.get("render.grid", True)),
                                model_depth_mm=float(cfg.get("mmd.model_depth_mm", 80.0)))
 
         self.monitor_mm = self._monitor_size()
@@ -55,7 +56,8 @@ class App:
         self.blender = ViewpointBlender(float(sm.get("blend_s", 0.05)), float(sm.get("latency_s", 0.03)),
                                         float(sm.get("max_extrapolate_s", 0.1)), bool(sm.get("extrapolate_z", False)))
         self.blender.extrapolate = bool(cfg.get("tracking.predict", True))
-        self._last_sample: tuple[float, str] | None = None
+        self._last_sample: tuple | None = None
+        self.home_enabled = bool(cfg.get("tracking.home_on_start", True))
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="loader")
         self.pending: Future | None = None
         self.model_name = ""
@@ -100,10 +102,19 @@ class App:
             # カメラは 30 fps 程度なので、描画のたびに外挿し、値が届いた瞬間も飛ばないようにする
             st = self.shared.get_eye()
             now = time.perf_counter()
-            key = (st.timestamp, self.shared.eye_mode)
+            home, version = self.shared.get_home()
+            offset = np.zeros(3)
+            if self.home_enabled:
+                if home is None:
+                    # 正面の位置が決まるまでは、ウインドウの真正面から見た表示にしておく
+                    cx, cy = rect.center
+                    return np.array([cx, cy, self.default_eye[2]])
+                # 起動時の目の位置を「ウインドウの真正面」とみなし、そこからの頭の動きだけを反映する
+                offset = front_offset(rect, home)
+            key = (st.timestamp, self.shared.eye_mode, version)
             if key != self._last_sample:
                 self._last_sample = key
-                self.blender.push(st.eye(self.shared.eye_mode), st.velocity_mm_s, st.timestamp, now)
+                self.blender.push(st.eye(self.shared.eye_mode) + offset, st.velocity_mm_s, st.timestamp, now)
             eye = self.blender.at(now)
         else:
             eye = self.mouse_eye.copy()
@@ -142,7 +153,17 @@ class App:
             self.mouse_eye = self.default_eye.copy()
             self.flash("表示をリセットしました", 2)
         elif key == glfw.KEY_G:
+            self.view.show_grid = not self.view.show_grid
+            self.flash(f"ワイヤーフレーム {'ON' if self.view.show_grid else 'OFF'}", 2)
+        elif key == glfw.KEY_B:
             self.view.show_room = not self.view.show_room
+            self.flash(f"部屋の壁 {'ON' if self.view.show_room else 'OFF'}", 2)
+        elif key == glfw.KEY_H:
+            if self.home_enabled and self._tracking_active():
+                self.shared.rehome.set()
+                self.flash("今の目の位置を正面にします。そのまま画面を見ていてください", 3)
+            else:
+                self.flash("正面合わせはトラッキング中のみ使えます", 3)
         elif key == glfw.KEY_T:
             self.tracking_enabled = not self.tracking_enabled
             self.flash("トラッキング ON" if self.tracking_enabled else "トラッキング OFF（右ドラッグで視点移動）", 3)
@@ -246,7 +267,11 @@ class App:
             why = "カメラなし" if self.tracking_enabled else "トラッキング OFF"
             return f"マウス視点（{why}）: 右ドラッグで視点移動"
         st = self.shared.get_eye()
-        return "追跡中" if st.tracked else "顔を探しています"
+        if not st.tracked:
+            return "顔を探しています"
+        if self.home_enabled and self.shared.get_home()[0] is None:
+            return "正面の位置を合わせています（画面を見ていてください）"
+        return "追跡中"
 
     # ---- メインループ ----
 

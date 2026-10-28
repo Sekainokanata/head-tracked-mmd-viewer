@@ -85,3 +85,12 @@ def clamp_eye(eye: np.ndarray, min_z: float) -> np.ndarray:
     e = np.array(eye, dtype=np.float64)
     e[2] = max(e[2], min_z)
     return e
+
+
+def front_offset(rect: ScreenRect, home: np.ndarray) -> np.ndarray:
+    """「正面」とみなした目の位置 home が、ウインドウ中心の真正面に来るように足すずれ。
+
+    奥行きは変えない（画面からの実際の距離をそのまま使う）。
+    """
+    cx, cy = rect.center
+    return np.array([cx - home[0], cy - home[1], 0.0])

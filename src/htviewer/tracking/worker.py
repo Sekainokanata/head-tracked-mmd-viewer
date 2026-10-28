@@ -18,7 +18,7 @@ from htviewer.config import MODELS_DIR, Config
 from htviewer.shared import EyeState, Shared
 from htviewer.tracking.camera import open_camera
 from htviewer.tracking.estimator import CameraModel, camera_position, estimate
-from htviewer.tracking.filters import EyeSmoother, MotionStats, OneEuroFilter
+from htviewer.tracking.filters import EyeSmoother, HomePosition, MotionStats, OneEuroFilter
 from htviewer.tracking.preview import PreviewDrawer, PreviewInfo, no_camera_image
 
 log = logging.getLogger(__name__)
@@ -56,6 +56,8 @@ class TrackingWorker(threading.Thread):
         )
         self.yaw_filter = OneEuroFilter(f.get("yaw_min_cutoff", 0.5), 0.0, f["d_cutoff"])
         self.stats = MotionStats(1.0)
+        self.home = HomePosition(int(cfg.get("tracking.home_samples", 15)))
+        self.home_enabled = bool(cfg.get("tracking.home_on_start", True))
 
     # ---- 共通 ----
 
@@ -196,6 +198,7 @@ class TrackingWorker(threading.Thread):
                 state = self._publish(t, obs is not None, vec, vel, conf)
                 if obs is not None:
                     self.stats.add(t, state.center_eye_mm)
+                    self._update_home(vec)
                 if rec is not None:
                     self._record(rec, t, obs, meas, state)
 
@@ -205,6 +208,7 @@ class TrackingWorker(threading.Thread):
                     eye_mode=self.shared.eye_mode, calib_input=self._calib,
                     message=self._message if t < self._message_until else "",
                     update_hz=self.stats.update_hz(t), jitter=self.stats.jitter(),
+                    home_mm=self.shared.get_home()[0] if self.home_enabled else None,
                 )
                 if not self._show(self.drawer.draw(frame, obs, info, cam)):
                     break
@@ -214,6 +218,22 @@ class TrackingWorker(threading.Thread):
             if rec is not None:
                 rec.close()
             self.shared.quit.set()
+
+    # ---- 正面の位置 ----
+
+    def _update_home(self, vec: np.ndarray) -> None:
+        """起動直後に検出した目の位置を「正面」とする。見失ったときもこの位置へ戻す。"""
+        if not self.home_enabled:
+            return
+        if self.shared.rehome.is_set():
+            self.shared.rehome.clear()
+            self.home.reset()
+        home = self.home.add(vec)
+        if home is not None:
+            center = (home[:3] + home[3:]) / 2
+            self.smoother.default = home.copy()
+            self.shared.set_home(center)
+            log.info("正面の位置を設定しました: %s mm", np.round(center, 1))
 
     # ---- 記録（フィルタ調整用） ----
 

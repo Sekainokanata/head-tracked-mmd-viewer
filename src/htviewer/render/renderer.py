@@ -21,7 +21,8 @@ MMD_UNIT_MM = 80.0
 
 @dataclass
 class ViewParams:
-    show_room: bool = True
+    show_room: bool = True          # 部屋の壁・床
+    show_grid: bool = True          # 壁・床のワイヤーフレーム（グリッド線）
     model_yaw: float = 0.0          # ラジアン
     model_scale: float = 1.0        # 自動スケールに対する倍率
     model_depth_mm: float = 80.0    # 画面からモデルの奥行き中心までの距離（奥が正）
@@ -137,15 +138,17 @@ class Renderer:
             for k, v in common.items():
                 _set(prog, k, v)
 
-        if vp.show_room:
+        if vp.show_room or vp.show_grid:
             self._update_room(rect)
             ctx.disable(moderngl.CULL_FACE)
             _set_mat(self.basic, "u_model", mu.identity())
             _set(self.basic, "u_alpha", 1.0)
-            _set(self.basic, "u_lit", 1.0)
-            self.room_tri_vao.render(moderngl.TRIANGLES)
-            _set(self.basic, "u_lit", 0.0)
-            self.room_line_vao.render(moderngl.LINES)
+            if vp.show_room:
+                _set(self.basic, "u_lit", 1.0)
+                self.room_tri_vao.render(moderngl.TRIANGLES)
+            if vp.show_grid:
+                _set(self.basic, "u_lit", 0.0)
+                self.room_line_vao.render(moderngl.LINES)
             ctx.enable(moderngl.CULL_FACE)
 
         shadows: list[tuple[float, float, float, float]] = []   # (x, z, 半径, 濃さ)

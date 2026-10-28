@@ -187,3 +187,31 @@ class MotionStats:
         coef, *_ = np.linalg.lstsq(a, x, rcond=None)
         sd = (x - a @ coef).std(axis=0)
         return float(max(sd[0], sd[1])), float(sd[2])
+
+
+class HomePosition:
+    """起動直後（または取り直しの要求後）に検出した目の位置を平均して「正面」の位置を決める。"""
+
+    def __init__(self, samples: int = 15):
+        self.samples = samples
+        self._buf: list[np.ndarray] = []
+        self.value: np.ndarray | None = None
+
+    @property
+    def ready(self) -> bool:
+        return self.value is not None
+
+    def reset(self) -> None:
+        self._buf.clear()
+        self.value = None
+
+    def add(self, pos: np.ndarray) -> np.ndarray | None:
+        """決まったらその位置を返す（決まった回だけ）。"""
+        if self.ready:
+            return None
+        self._buf.append(np.asarray(pos, dtype=np.float64))
+        if len(self._buf) < self.samples:
+            return None
+        self.value = np.mean(self._buf, axis=0)
+        self._buf.clear()
+        return self.value.copy()

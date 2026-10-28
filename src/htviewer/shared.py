@@ -49,6 +49,18 @@ class Shared:
     camera_ok: bool = False
     eye_mode: str = "center"      # 視点に使う目: "center" | "left" | "right"
     error: str = ""               # トラッキング側の致命的なエラー（3Dウインドウのタイトルに出す）
+    home: np.ndarray | None = None    # 「正面」とみなす目の位置（両目の中点、ワールド座標 mm）
+    home_version: int = 0             # home が決まり直すたびに増える
+    rehome: threading.Event = field(default_factory=threading.Event)   # 正面の取り直しの要求
+
+    def set_home(self, center: np.ndarray) -> None:
+        with self.lock:
+            self.home = np.array(center, dtype=np.float64)
+            self.home_version += 1
+
+    def get_home(self) -> tuple[np.ndarray | None, int]:
+        with self.lock:
+            return self.home, self.home_version
 
     def set_eye(self, state: EyeState) -> None:
         with self.lock:

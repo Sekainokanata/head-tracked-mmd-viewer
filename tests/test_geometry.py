@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 
 from htviewer.config import Config, dump_toml
-from htviewer.render.projection import ScreenRect, monitor_size_mm, off_axis, window_rect_mm
+from htviewer.render.projection import ScreenRect, front_offset, monitor_size_mm, off_axis, window_rect_mm
 from htviewer.tracking.estimator import CameraModel, camera_position, estimate
-from htviewer.tracking.filters import EyeSmoother, MotionStats, OneEuroFilter, ViewpointBlender
+from htviewer.tracking.filters import EyeSmoother, HomePosition, MotionStats, OneEuroFilter, ViewpointBlender
 from htviewer.tracking.landmarker import FaceObservation
 
 import tomllib
@@ -196,6 +196,25 @@ def test_motion_stats():
     jxy, jz = s.jitter()
     assert 0.5 < jxy < 1.5 and 2.5 < jz < 6
     assert s.update_hz(59 / 30) == pytest.approx(30, abs=1.5)
+
+
+def test_home_position_averages_first_samples():
+    h = HomePosition(3)
+    assert h.add(np.array([0.0, 0, 600])) is None
+    assert h.add(np.array([2.0, 0, 600])) is None
+    assert h.add(np.array([4.0, 0, 600])) == pytest.approx([2.0, 0, 600])
+    assert h.ready and h.add(np.array([100.0, 0, 600])) is None   # 決まった後は変わらない
+    h.reset()
+    assert not h.ready
+
+
+def test_front_offset_puts_home_in_front_of_window():
+    rect = ScreenRect(-100, 300, -50, 150)          # 中心 (100, 50)
+    home = np.array([-40.0, 260.0, 650.0])          # 起動時の目（左上の高い位置）
+    off = front_offset(rect, home)
+    assert home + off == pytest.approx([100.0, 50.0, 650.0])   # 正面に来る。奥行きはそのまま
+    moved = home + np.array([30.0, -10.0, 20.0])    # そこから頭を動かした分はそのまま反映される
+    assert moved + off == pytest.approx([130.0, 40.0, 670.0])
 
 
 # ---- 設定 ----
