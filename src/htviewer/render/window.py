@@ -103,7 +103,8 @@ class Window:
         self.monitor = find_monitor(self.cfg.get("display.monitor", "primary"))
 
     def is_fullscreen(self) -> bool:
-        return glfw.get_window_monitor(self.handle) is not None
+        # ウインドウ表示のときは None ではなく空のポインタが返るので、真偽値で判定する
+        return bool(glfw.get_window_monitor(self.handle))
 
     def toggle_fullscreen(self) -> None:
         if self.is_fullscreen():

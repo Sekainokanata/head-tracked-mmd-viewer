@@ -58,6 +58,8 @@ class App:
         self.message_until = 0.0
         self.ruler_px: float | None = None
         self._drag: dict[int, tuple[float, float]] = {}
+        self._start = time.perf_counter()
+        self._in_frame = False
         self._install_callbacks()
         if cfg.get("display.fullscreen", False):
             self.window.toggle_fullscreen()
@@ -240,22 +242,44 @@ class App:
 
     # ---- メインループ ----
 
+    def draw_frame(self) -> tuple[int, int] | None:
+        """1 フレーム描画する（swap はしない）。最小化中なら None。"""
+        fb = self.window.framebuffer_size()
+        if fb[0] == 0 or fb[1] == 0:
+            return None
+        rect, on_monitor = self.screen_rect()
+        eye = self.current_eye(rect, on_monitor)
+        self.renderer.render(rect, eye, fb, time.perf_counter() - self._start, self.view, self.ruler_px)
+        name = self.model_name or "モデル（.pmx / .pmd）をドロップしてください"
+        self.window.set_title(f"{TITLE} - {name} | {self._status(on_monitor)}")
+        return fb
+
+    def _on_refresh(self, _w) -> None:
+        # ウインドウの枠をドラッグしている間はメインループが止まる（Windows の仕様）ので、
+        # 再描画の要求が来たらその場で描き直し、引き伸ばされた古い画像が出ないようにする
+        if self._in_frame:
+            return
+        self._in_frame = True
+        try:
+            if self.draw_frame() is not None:
+                self.window.swap()
+        finally:
+            self._in_frame = False
+
     def run(self, snapshot: Path | None = None, exit_after: float | None = None) -> int:
-        start = time.perf_counter()
+        self._start = time.perf_counter()
+        glfw.set_window_refresh_callback(self.window.handle, self._on_refresh)
         try:
             while not self.window.should_close() and not self.shared.quit.is_set():
                 self.window.poll()
                 self._poll_loading()
-                fb = self.window.framebuffer_size()
-                if fb[0] == 0 or fb[1] == 0:  # 最小化中
+                self._in_frame = True
+                fb = self.draw_frame()
+                self._in_frame = False
+                if fb is None:  # 最小化中
                     time.sleep(0.05)
                     continue
-                rect, on_monitor = self.screen_rect()
-                eye = self.current_eye(rect, on_monitor)
-                t = time.perf_counter() - start
-                self.renderer.render(rect, eye, fb, t, self.view, self.ruler_px)
-                name = self.model_name or "モデル（.pmx / .pmd）をドロップしてください"
-                self.window.set_title(f"{TITLE} - {name} | {self._status(on_monitor)}")
+                t = time.perf_counter() - self._start
                 if exit_after is not None and t >= exit_after and (self.pending is None or self.pending.done()):
                     self._poll_loading()
                     if snapshot is not None:
@@ -269,7 +293,7 @@ class App:
     def _save_snapshot(self, path: Path, fb: tuple[int, int]) -> None:
         from PIL import Image
 
-        data = self.ctx.screen.read(components=3)
+        data = self.ctx.screen.read(viewport=(0, 0, *fb), components=3)
         Image.frombytes("RGB", fb, data).transpose(Image.Transpose.FLIP_TOP_BOTTOM).save(path)
         log.info("スクリーンショットを保存しました: %s", path)
 
