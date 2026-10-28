@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# 各自の環境設定
+config/user.toml
+
+# 自動ダウンロードする MediaPipe モデル
+models/
+
+# MMD モデル・素材（著作物のためコミットしない）
+*.pmx
+*.pmd
+*.vmd
+*.vpd
+mmd_models/
+
+# OS / エディタ
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
