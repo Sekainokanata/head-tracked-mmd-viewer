@@ -1,0 +1,58 @@
+# 既定の設定。各自の環境に合わせた値は config/user.toml に書く（このファイルを上書きする）。
+
+[display]
+monitor = "primary"         # カメラを載せているモニタ（"primary"、番号、またはモニタ名の一部）
+diagonal_inch = 27.0        # 縦横比は解像度から自動計算。width_mm / height_mm を指定すればそちらを優先
+# width_mm = 597.7
+# height_mm = 336.2
+window_size = [1280, 900]   # 起動時のウインドウサイズ（ウインドウ表示が基本）
+fullscreen = false
+
+[camera]
+device_index = -1           # -1 = カラー映像を返すデバイスを自動選択
+width = 1280
+height = 720
+fps = 30
+fourcc = "MJPG"
+backend = "dshow"           # "dshow" | "msmf"
+exposure = "auto"           # "auto" または露出値（例: -5 ≒ 1/32 秒）。暗い部屋で fps が落ちるときの調整用
+hfov_deg = 72.0             # 水平画角（UCAM-CF20FBBK 公称 対角80° からの換算値）
+offset_from_top_center_mm = [0.0, 25.0, 10.0]   # 画面上辺の中央から見たレンズの位置
+pitch_deg = 0.0             # 下向きなら正
+flip_x = false
+
+[tracking]
+ipd_mm = 63.0
+iris_mm = 11.7
+depth_scale = 1.0           # 奥行きキャリブレーションの結果
+default_eye_mm = [0.0, 0.0, 600.0]
+min_eye_z_mm = 150.0
+lost_hold_s = 0.5
+return_s = 1.0
+reacquire_s = 0.2
+predict = true
+predict_max_s = 0.05
+
+[tracking.filter]
+min_cutoff = 1.0
+beta = 0.01
+d_cutoff = 1.0
+
+[render]
+vsync = true
+msaa = 4
+near_mm = 10.0
+far_mm = 5000.0
+room = true
+room_depth_mm = 300.0
+grid_mm = 50.0
+fog = 0.3                   # 0 で無効
+background = [0.12, 0.12, 0.14]
+light_dir = [-0.5, 0.7, 0.6]   # 光源の方向（画面の左上手前から）
+edge_px = 1.5               # 輪郭線の太さ（輪郭サイズ 1.0 あたりのピクセル数）
+
+[mmd]
+model_height_ratio = 0.85
+model_depth_mm = 80.0
+real_scale = false          # true なら 1 MMD単位 = 80 mm の実寸表示
+toon_dir = ""               # MMD 本体の Data フォルダ（任意）

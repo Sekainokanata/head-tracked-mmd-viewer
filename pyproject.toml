@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "htviewer"
+version = "0.1.0"
+description = "Webカメラの視点追従で普通のディスプレイに MMD モデルを立体表示するビューア"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.0",
+    "opencv-contrib-python>=4.9",
+    "mediapipe>=0.10.14",
+    "moderngl>=5.10",
+    "glfw>=2.7",
+    "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+htviewer = "htviewer.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+htviewer = ["render/shaders/*.glsl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
