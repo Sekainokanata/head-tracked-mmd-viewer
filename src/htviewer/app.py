@@ -20,6 +20,7 @@ from htviewer.render.projection import ScreenRect, clamp_eye, monitor_size_mm, w
 from htviewer.render.renderer import Renderer, ViewParams
 from htviewer.render.window import TITLE, Window
 from htviewer.shared import ScreenGeometry, Shared, default_eye_state
+from htviewer.tracking.filters import ViewpointBlender
 
 log = logging.getLogger("htviewer")
 
@@ -28,7 +29,7 @@ EYE_MODE_LABEL = {"center": "両目の中点", "left": "左目", "right": "右�
 
 
 class App:
-    def __init__(self, cfg: Config, use_tracking: bool = True):
+    def __init__(self, cfg: Config, use_tracking: bool = True, record_path: Path | None = None):
         self.cfg = cfg
         self.window = Window(cfg)
         self.ctx = moderngl.create_context()
@@ -46,11 +47,15 @@ class App:
         self.worker = None
         if use_tracking:
             from htviewer.tracking.worker import TrackingWorker  # MediaPipe の読み込みは時間がかかる
-            self.worker = TrackingWorker(cfg, self.shared)
+            self.worker = TrackingWorker(cfg, self.shared, record_path)
             self.worker.start()
 
         self.mouse_eye = self.default_eye.copy()
-        self.predict = bool(cfg.get("tracking.predict", True))
+        sm = cfg.get("tracking.smoothing") or {}
+        self.blender = ViewpointBlender(float(sm.get("blend_s", 0.05)), float(sm.get("latency_s", 0.03)),
+                                        float(sm.get("max_extrapolate_s", 0.1)))
+        self.blender.extrapolate = bool(cfg.get("tracking.predict", True))
+        self._last_sample: tuple[float, str] | None = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="loader")
         self.pending: Future | None = None
         self.model_name = ""
@@ -92,11 +97,14 @@ class App:
             cx, cy = rect.center
             return np.array([cx, cy, self.default_eye[2]])
         if self.tracking_enabled and self.shared.camera_ok:
+            # カメラは 30 fps 程度なので、描画のたびに外挿し、値が届いた瞬間も飛ばないようにする
             st = self.shared.get_eye()
-            eye = st.eye(self.shared.eye_mode).copy()
-            if self.predict and st.tracked:
-                ahead = min(time.perf_counter() - st.timestamp, float(self.cfg.get("tracking.predict_max_s", 0.05)))
-                eye += st.velocity_mm_s * max(ahead, 0.0)
+            now = time.perf_counter()
+            key = (st.timestamp, self.shared.eye_mode)
+            if key != self._last_sample:
+                self._last_sample = key
+                self.blender.push(st.eye(self.shared.eye_mode), st.velocity_mm_s, st.timestamp, now)
+            eye = self.blender.at(now)
         else:
             eye = self.mouse_eye.copy()
         return clamp_eye(eye, float(self.cfg.get("tracking.min_eye_z_mm", 150.0)))
@@ -139,8 +147,8 @@ class App:
             self.tracking_enabled = not self.tracking_enabled
             self.flash("トラッキング ON" if self.tracking_enabled else "トラッキング OFF（右ドラッグで視点移動）", 3)
         elif key == glfw.KEY_P:
-            self.predict = not self.predict
-            self.flash(f"遅延補償 {'ON' if self.predict else 'OFF'}", 2)
+            self.blender.extrapolate = not self.blender.extrapolate
+            self.flash(f"遅延補償 {'ON' if self.blender.extrapolate else 'OFF'}", 2)
         elif key == glfw.KEY_E:
             mode = EYE_MODES[(EYE_MODES.index(self.shared.eye_mode) + 1) % len(EYE_MODES)]
             self.shared.eye_mode = mode
@@ -312,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-tracking", action="store_true", help="カメラを使わずマウス視点で起動する")
     parser.add_argument("--snapshot", type=Path, help="（確認用）終了時に 3D ウインドウの画像を保存する")
     parser.add_argument("--exit-after", type=float, help="（確認用）指定秒数後に終了する")
+    parser.add_argument("--record", type=Path, help="（調整用）トラッキングの測定値を CSV に記録する")
     parser.add_argument("--eye", type=float, nargs=3, metavar=("X", "Y", "Z"),
                         help="（確認用）マウス視点の初期位置 [mm]")
     args = parser.parse_args(argv)
@@ -319,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
                         stream=sys.stderr)
     cfg = load_config()
-    app = App(cfg, use_tracking=not args.no_tracking)
+    app = App(cfg, use_tracking=not args.no_tracking, record_path=args.record)
     if args.eye:
         app.mouse_eye = np.array(args.eye, dtype=np.float64)
     if args.model:

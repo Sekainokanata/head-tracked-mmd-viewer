@@ -31,6 +31,8 @@ class PreviewInfo:
     eye_mode: str
     calib_input: str | None       # キャリブレーションの入力中なら入力文字列
     message: str = ""
+    update_hz: float = 0.0        # 直近 1 秒に顔を検出できた回数
+    jitter: tuple[float, float] | None = None   # 直近 1 秒の視点の揺れ幅（横・縦, 奥行き）[mm]
 
 
 class PreviewDrawer:
@@ -80,8 +82,13 @@ class PreviewDrawer:
         img[:34] = (bar * 0.4).astype(np.uint8)
         status, color = ("TRACKING", GREEN) if info.tracked else ("LOST", RED)
         cv2.circle(img, (16, 17), 7, color, -1, cv2.LINE_AA)
-        _text(img, f"{status}   {info.fps:4.1f} fps   Face: {info.face_count}   Eye: {info.eye_mode}",
+        _text(img, f"{status}   Camera {info.fps:4.1f} fps   Update {info.update_hz:4.1f} Hz   Eye: {info.eye_mode}",
               (30, 24), color)
+        if info.jitter is not None:
+            jx, jz = info.jitter
+            _text(img, f"Jitter(1s): xy {jx:4.1f} mm  z {jz:4.1f} mm", (w - 290, 24), WHITE)
+        if 0 < info.fps < 20:
+            _text(img, "Low camera fps: make the room brighter", (10, 58), YELLOW, 0.6, 2)
 
         bottom = h - 74
         img[bottom:] = (img[bottom:] * 0.4).astype(np.uint8)
@@ -102,7 +109,8 @@ class PreviewDrawer:
 
 
 def _text(img, s, org, color, scale=0.5, thick=1):
-    cv2.putText(img, s, org, FONT, scale, (0, 0, 0), thick + 2, cv2.LINE_AA)
+    # OpenCV 5 は線の太さで文字幅が変わるため、太い縁取りではなく同じ太さの影を 1px ずらして描く
+    cv2.putText(img, s, (org[0] + 1, org[1] + 1), FONT, scale, (0, 0, 0), thick, cv2.LINE_AA)
     cv2.putText(img, s, org, FONT, scale, color, thick, cv2.LINE_AA)
 
 

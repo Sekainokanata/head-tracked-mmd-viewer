@@ -6,7 +6,7 @@ import pytest
 from htviewer.config import Config, dump_toml
 from htviewer.render.projection import ScreenRect, monitor_size_mm, off_axis, window_rect_mm
 from htviewer.tracking.estimator import CameraModel, camera_position, estimate
-from htviewer.tracking.filters import EyeSmoother, OneEuroFilter
+from htviewer.tracking.filters import EyeSmoother, MotionStats, OneEuroFilter, ViewpointBlender
 from htviewer.tracking.landmarker import FaceObservation
 
 import tomllib
@@ -94,7 +94,7 @@ def test_estimate_recovers_eye_positions():
     assert pl[2] == pytest.approx(pr[2])
     iris = np.array([pl[:2], pr[:2]])
     iris = iris[np.argsort(iris[:, 0])]
-    obs = FaceObservation(np.zeros((478, 2)), iris, np.array([17.0, 17.0]), 0.0, (1280, 720))
+    obs = FaceObservation(np.zeros((478, 2)), iris, np.array([17.0, 17.0]), iris, 0.0, (1280, 720))
     m = estimate(obs, cam, 63.0, 11.7, 1.0)
     assert m.left_mm == pytest.approx(left, abs=0.5)
     assert m.right_mm == pytest.approx(right, abs=0.5)
@@ -104,12 +104,14 @@ def test_estimate_recovers_eye_positions():
 
 def test_estimate_yaw_correction_and_depth_scale():
     cam = _cam()
-    obs = FaceObservation(np.zeros((478, 2)), np.array([[600.0, 360], [680, 360]]), np.array([16.0, 16.0]),
-                          0.0, (1280, 720))
+    eyes = np.array([[600.0, 360], [680, 360]])
+    obs = FaceObservation(np.zeros((478, 2)), eyes, np.array([16.0, 16.0]), eyes, 0.0, (1280, 720))
     base = estimate(obs, cam, 63.0, 11.7, 1.0)
-    turned = FaceObservation(obs.landmarks_px, np.array([[620.0, 360], [660, 360]]), obs.iris_diam_px,
-                             math.radians(60), (1280, 720))
+    narrow = np.array([[620.0, 360], [660, 360]])
+    turned = FaceObservation(obs.landmarks_px, narrow, obs.iris_diam_px, narrow, math.radians(60), (1280, 720))
     assert estimate(turned, cam, 63.0, 11.7, 1.0).distance_mm == pytest.approx(base.distance_mm)
+    # 平滑化した首振り角を渡すと、そちらが使われる
+    assert estimate(turned, cam, 63.0, 11.7, 1.0, yaw_rad=0.0).distance_mm == pytest.approx(base.distance_mm * 2)
     scaled = estimate(obs, cam, 63.0, 11.7, 1.1)
     assert scaled.distance_mm == pytest.approx(base.distance_mm * 1.1)
     assert scaled.raw_distance_mm == pytest.approx(base.raw_distance_mm)
@@ -148,6 +150,43 @@ def test_smoother_lost_hold_then_return_then_reacquire():
     assert np.all(out < 50)
     out, _, _ = s.update(60 / 30 + 2.5, target)
     assert out == pytest.approx(target, abs=2)
+
+
+def test_one_euro_per_axis_parameters():
+    rng = np.random.default_rng(0)
+    f = OneEuroFilter(np.array([2.0, 0.3]), np.array([0.0, 0.0]), 1.0)
+    out = np.array([f(np.array([0.0, 0.0]) + rng.normal(0, 3, 2), i / 30) for i in range(300)])
+    sd = out[100:].std(axis=0)
+    assert sd[1] < sd[0] / 2   # min_cutoff を小さくした要素ほど強く平滑化される
+
+
+def test_blender_has_no_jump_when_sample_arrives():
+    b = ViewpointBlender(blend_s=0.05, latency_s=0.0, max_extrapolate_s=0.1)
+    b.push(np.array([0.0, 0, 600]), np.zeros(3), 0.0, 0.0)
+    before = b.at(0.033)
+    b.push(np.array([10.0, 0, 600]), np.zeros(3), 0.033, 0.033)   # 10 mm 先の値が届く
+    assert b.at(0.033) == pytest.approx(before)                    # 届いた瞬間は動かない
+    assert b.at(0.033 + 0.3)[0] == pytest.approx(10.0, abs=0.05)   # しばらくすると追いつく
+
+
+def test_blender_extrapolates_between_samples():
+    b = ViewpointBlender(blend_s=0.0, latency_s=0.02, max_extrapolate_s=0.1)
+    b.push(np.array([0.0, 0, 600]), np.array([100.0, 0, 0]), 1.0, 1.0)
+    assert b.at(1.01)[0] == pytest.approx(100 * 0.03)              # 経過 10 ms ＋ 先読み 20 ms
+    assert b.at(2.0)[0] == pytest.approx(100 * 0.1)                # 外挿は上限で止まる
+    b.extrapolate = False
+    assert b.at(1.01)[0] == pytest.approx(0.0)
+
+
+def test_motion_stats():
+    s = MotionStats(1.0)
+    rng = np.random.default_rng(0)
+    for i in range(60):
+        t = i / 30
+        s.add(t, np.array([50 * t + rng.normal(0, 1), 0, 600 + rng.normal(0, 4)]))   # ゆっくり動きながら揺れる
+    jxy, jz = s.jitter()
+    assert 0.5 < jxy < 1.5 and 2.5 < jz < 6
+    assert s.update_hz(59 / 30) == pytest.approx(30, abs=1.5)
 
 
 # ---- 設定 ----

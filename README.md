@@ -89,6 +89,7 @@ py -3.12 -m venv .venv
 
 | 症状 | 対処 |
 |---|---|
+| 視点が細かく揺れる・動きが重い | 確認ウインドウ右上の Jitter（直近 1 秒の揺れ幅）を見ながら、`config/user.toml` の `[tracking.filter]`（揺れ）と `[tracking.smoothing]`（なめらかさ・遅れ）を調整。`python scripts/measure_tracking.py` で数値を計測できます |
 | 確認ウインドウの fps が 10 前後 | 部屋が暗いと、カメラの自動露出が露光時間を延ばして fps が下がります。部屋を明るくするか、`[camera] exposure = -5` などで露出を固定してください（暗いと顔を検出できなくなります） |
 | 「Camera not found」 | 他のアプリがカメラを使っていないか確認。複数カメラがある場合は `[camera] device_index` を指定 |
 | 顔が検出されない | 顔に十分な光が当たっているか、カメラから 40〜90 cm 程度の距離か確認 |

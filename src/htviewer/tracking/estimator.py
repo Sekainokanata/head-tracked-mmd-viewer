@@ -79,11 +79,16 @@ class EyeMeasurement:
 
 
 def estimate(obs: FaceObservation, cam: CameraModel, ipd_mm: float, iris_mm: float,
-             depth_scale: float) -> EyeMeasurement:
+             depth_scale: float, yaw_rad: float | None = None) -> EyeMeasurement:
+    """yaw_rad を渡すと obs.yaw_rad の代わりに使う（平滑化した首振り角を使うため）。
+
+    ipd_mm は左右の目の中心（目頭と目尻の中点）の間隔。瞳孔間距離とほぼ同じ。
+    """
     sx = cam.image_width / obs.image_size[0]   # 設定と実際の解像度が違う場合に合わせる
-    iris = obs.iris_px * sx
-    ipd_px = float(np.linalg.norm(iris[1] - iris[0]))
-    cos_yaw = max(math.cos(obs.yaw_rad), MIN_COS_YAW)
+    eyes = obs.eye_px * sx
+    ipd_px = float(np.linalg.norm(eyes[1] - eyes[0]))
+    yaw = obs.yaw_rad if yaw_rad is None else yaw_rad
+    cos_yaw = max(math.cos(yaw), MIN_COS_YAW)
     ipd_px_corrected = max(ipd_px / cos_yaw, 1e-3)
 
     f = cam.f_px
@@ -92,7 +97,7 @@ def estimate(obs: FaceObservation, cam: CameraModel, ipd_mm: float, iris_mm: flo
     iris_px = float(np.mean(obs.iris_diam_px)) * sx
     iris_depth = f * iris_mm / iris_px * depth_scale if iris_px > 0 else float("nan")
 
-    a = cam.pixel_to_world(iris[0, 0], iris[0, 1], depth)
-    b = cam.pixel_to_world(iris[1, 0], iris[1, 1], depth)
+    a = cam.pixel_to_world(eyes[0, 0], eyes[0, 1], depth)
+    b = cam.pixel_to_world(eyes[1, 0], eyes[1, 1], depth)
     left, right = (a, b) if a[0] <= b[0] else (b, a)
-    return EyeMeasurement(left, right, depth, raw, iris_depth, obs.yaw_rad)
+    return EyeMeasurement(left, right, depth, raw, iris_depth, yaw)

@@ -14,6 +14,9 @@ from mediapipe.tasks.python import BaseOptions, vision
 # 虹彩の中心と外周（MediaPipe の 478 点モデル）
 IRIS_A_CENTER, IRIS_A_RING = 468, (469, 470, 471, 472)
 IRIS_B_CENTER, IRIS_B_RING = 473, (474, 475, 476, 477)
+# 目頭と目尻（片目ずつ）。目の位置はこの中点とする。虹彩と違い、視線を動かしても位置が変わらない
+EYE_A_CORNERS = (33, 133)
+EYE_B_CORNERS = (362, 263)
 
 
 def _contour(conns) -> list[tuple[int, int]]:
@@ -31,6 +34,7 @@ class FaceObservation:
     landmarks_px: np.ndarray   # (478, 2) 生のカメラ画像上のピクセル座標
     iris_px: np.ndarray        # (2, 2) 虹彩中心。画像上の x が小さい順
     iris_diam_px: np.ndarray   # (2,) 虹彩の直径
+    eye_px: np.ndarray         # (2, 2) 目の中心（目頭と目尻の中点）。画像上の x が小さい順
     yaw_rad: float             # 顔の左右の向き（0 = 正面）
     image_size: tuple[int, int]  # (幅, 高さ)
 
@@ -86,10 +90,12 @@ class Landmarker:
             _iris_diameter(pts, IRIS_B_RING),
         ])
         order = np.argsort(centers[:, 0])
+        eyes = np.array([pts[list(EYE_A_CORNERS)].mean(axis=0), pts[list(EYE_B_CORNERS)].mean(axis=0)])
+        eyes = eyes[np.argsort(eyes[:, 0])]
         yaw = 0.0
         if result.facial_transformation_matrixes:
             yaw = _yaw_from_matrix(result.facial_transformation_matrixes[best])
-        return FaceObservation(pts, centers[order], diams[order], yaw, (w, h))
+        return FaceObservation(pts, centers[order], diams[order], eyes, yaw, (w, h))
 
 
 def _iris_diameter(pts: np.ndarray, ring: tuple[int, int, int, int]) -> float:

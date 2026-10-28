@@ -22,7 +22,7 @@ pitch_deg = 0.0             # 下向きなら正
 flip_x = false
 
 [tracking]
-ipd_mm = 63.0
+ipd_mm = 63.0               # 左右の目の中心（目頭と目尻の中点）の間隔。瞳孔間距離とほぼ同じ
 iris_mm = 11.7
 depth_scale = 1.0           # 奥行きキャリブレーションの結果
 default_eye_mm = [0.0, 0.0, 600.0]
@@ -30,13 +30,20 @@ min_eye_z_mm = 150.0
 lost_hold_s = 0.5
 return_s = 1.0
 reacquire_s = 0.2
-predict = true
-predict_max_s = 0.05
+predict = true              # 描画時の外挿（遅延補償）。3D ウインドウの P キーでも切替
 
-[tracking.filter]
-min_cutoff = 1.0
-beta = 0.01
+[tracking.filter]           # One Euro Filter（カメラのフレームごと）
+min_cutoff_xy = 1.0         # 小さいほど静止時の揺れが減るが、動き始めが遅れる [Hz]
+beta_xy = 0.01              # 大きいほど速く動いたときの遅れが減る
+min_cutoff_z = 0.5          # 奥行きは揺れやすいので強めに平滑化する
+beta_z = 0.005
 d_cutoff = 1.0
+yaw_min_cutoff = 0.5        # 首振り角（距離の補正に使う）
+
+[tracking.smoothing]        # 描画側（描画のたびに視点をなめらかに補う）
+blend_s = 0.05              # 新しい値が届いたとき、この時定数でなめらかに乗り換える [s]
+latency_s = 0.03            # カメラの遅れを補うための先読み時間 [s]
+max_extrapolate_s = 0.1     # 外挿する時間の上限 [s]
 
 [render]
 vsync = true

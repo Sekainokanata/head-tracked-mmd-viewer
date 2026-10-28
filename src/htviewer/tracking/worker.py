@@ -9,6 +9,7 @@ import collections
 import logging
 import threading
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -17,7 +18,7 @@ from htviewer.config import MODELS_DIR, Config
 from htviewer.shared import EyeState, Shared
 from htviewer.tracking.camera import open_camera
 from htviewer.tracking.estimator import CameraModel, camera_position, estimate
-from htviewer.tracking.filters import EyeSmoother
+from htviewer.tracking.filters import EyeSmoother, MotionStats, OneEuroFilter
 from htviewer.tracking.preview import PreviewDrawer, PreviewInfo, no_camera_image
 
 log = logging.getLogger(__name__)
@@ -26,8 +27,9 @@ WINDOW = "Eye Tracking"
 
 
 class TrackingWorker(threading.Thread):
-    def __init__(self, cfg: Config, shared: Shared):
+    def __init__(self, cfg: Config, shared: Shared, record_path: Path | None = None):
         super().__init__(name="tracking", daemon=True)
+        self.record_path = record_path
         self.cfg = cfg
         self.shared = shared
         self.drawer = PreviewDrawer()
@@ -41,12 +43,19 @@ class TrackingWorker(threading.Thread):
         center = np.asarray(cfg.get("tracking.default_eye_mm"), dtype=np.float64)
         half = np.array([ipd / 2, 0, 0])
         f = cfg.get("tracking.filter")
+        # 奥行きは揺れやすく、少し遅れても気づきにくいので、横・縦より強く平滑化する
+        def per_axis(xy, z):
+            return np.array([xy, xy, z, xy, xy, z], dtype=np.float64)
+
         self.smoother = EyeSmoother(
             np.concatenate([center - half, center + half]),
-            f["min_cutoff"], f["beta"], f["d_cutoff"],
+            per_axis(f["min_cutoff_xy"], f["min_cutoff_z"]), per_axis(f["beta_xy"], f["beta_z"]),
+            f["d_cutoff"],
             cfg.get("tracking.lost_hold_s", 0.5), cfg.get("tracking.return_s", 1.0),
             cfg.get("tracking.reacquire_s", 0.2),
         )
+        self.yaw_filter = OneEuroFilter(f.get("yaw_min_cutoff", 0.5), 0.0, f["d_cutoff"])
+        self.stats = MotionStats(1.0)
 
     # ---- 共通 ----
 
@@ -154,6 +163,7 @@ class TrackingWorker(threading.Thread):
         fps = 0.0
         last = time.perf_counter()
         fails = 0
+        rec = self._open_record()
         try:
             while not self.shared.quit.is_set():
                 ok, frame = cap.read()
@@ -177,25 +187,53 @@ class TrackingWorker(threading.Thread):
                 obs = landmarker.detect(frame, t)
                 meas = None
                 if obs is not None:
-                    meas = estimate(obs, cam, ipd, iris, self.depth_scale)
+                    yaw = float(self.yaw_filter(np.array([obs.yaw_rad]), t)[0])
+                    meas = estimate(obs, cam, ipd, iris, self.depth_scale, yaw)
                     self._raw_depths.append(meas.raw_distance_mm)
                     vec, vel, conf = self.smoother.update(t, np.concatenate([meas.left_mm, meas.right_mm]))
                 else:
                     vec, vel, conf = self.smoother.update(t, None)
                 state = self._publish(t, obs is not None, vec, vel, conf)
+                if obs is not None:
+                    self.stats.add(t, state.center_eye_mm)
+                if rec is not None:
+                    self._record(rec, t, obs, meas, state)
 
                 info = PreviewInfo(
                     fps=fps, tracked=obs is not None, face_count=0 if obs is None else 1,
                     measurement=meas, eye_mm=state.eye(self.shared.eye_mode),
                     eye_mode=self.shared.eye_mode, calib_input=self._calib,
                     message=self._message if t < self._message_until else "",
+                    update_hz=self.stats.update_hz(t), jitter=self.stats.jitter(),
                 )
                 if not self._show(self.drawer.draw(frame, obs, info, cam)):
                     break
         finally:
             cap.release()
             landmarker.close()
+            if rec is not None:
+                rec.close()
             self.shared.quit.set()
+
+    # ---- 記録（フィルタ調整用） ----
+
+    def _open_record(self):
+        if self.record_path is None:
+            return None
+        f = open(self.record_path, "w", encoding="utf-8", newline="")
+        f.write("t,tracked,raw_lx,raw_ly,raw_lz,raw_rx,raw_ry,raw_rz,raw_dist,iris_dist,yaw,"
+                "out_cx,out_cy,out_cz,out_vx,out_vy,out_vz\n")
+        log.info("トラッキングの記録を開始します: %s", self.record_path)
+        return f
+
+    @staticmethod
+    def _record(f, t, obs, meas, state: EyeState) -> None:
+        if meas is not None:
+            raw = [*meas.left_mm, *meas.right_mm, meas.raw_distance_mm, meas.iris_distance_mm, meas.yaw_rad]
+        else:
+            raw = [""] * 9
+        vals = [t, int(obs is not None), *raw, *state.center_eye_mm, *state.velocity_mm_s]
+        f.write(",".join(v if isinstance(v, str) else f"{v:.4f}" for v in vals) + "\n")
 
     def _run_without_camera(self) -> None:
         img = no_camera_image()
