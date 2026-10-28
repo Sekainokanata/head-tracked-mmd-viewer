@@ -113,12 +113,15 @@ class EyeSmoother:
 class ViewpointBlender:
     """30 fps 程度で届く視点を、描画のたびに（165 fps などで）なめらかに補う。
 
-    - 届いた位置と速度から「今この瞬間の位置」を外挿する（latency_s だけ先読みして遅延を補う）
+    - 届いた位置と速度から「今この瞬間の位置」を外挿する（latency_s だけ先読みして遅延を補う）。
+      奥行きは速度の揺れが大きく、外挿すると揺れが増えるため、既定では横・縦だけ外挿する
     - 新しい値が届いたときに表示位置が飛ばないよう、それまでの表示位置との差を blend_s 秒の
       時定数で減衰させながら新しい軌道へ乗り換える
     """
 
-    def __init__(self, blend_s: float = 0.05, latency_s: float = 0.03, max_extrapolate_s: float = 0.1):
+    def __init__(self, blend_s: float = 0.05, latency_s: float = 0.03, max_extrapolate_s: float = 0.1,
+                 extrapolate_z: bool = False):
+        self.axes = np.array([1.0, 1.0, 1.0 if extrapolate_z else 0.0])
         self.blend_s = blend_s
         self.latency_s = latency_s
         self.max_extrapolate_s = max_extrapolate_s
@@ -133,7 +136,7 @@ class ViewpointBlender:
         if not self.extrapolate:
             return self._p.copy()
         ahead = min(max(now - self._t + self.latency_s, 0.0), self.max_extrapolate_s)
-        return self._p + self._v * ahead
+        return self._p + self._v * self.axes * ahead
 
     def push(self, pos: np.ndarray, vel: np.ndarray, sample_t: float, now: float) -> None:
         shown = self.at(now) if self._p is not None else np.asarray(pos, dtype=np.float64)

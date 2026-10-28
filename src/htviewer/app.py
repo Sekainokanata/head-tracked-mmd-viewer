@@ -53,7 +53,7 @@ class App:
         self.mouse_eye = self.default_eye.copy()
         sm = cfg.get("tracking.smoothing") or {}
         self.blender = ViewpointBlender(float(sm.get("blend_s", 0.05)), float(sm.get("latency_s", 0.03)),
-                                        float(sm.get("max_extrapolate_s", 0.1)))
+                                        float(sm.get("max_extrapolate_s", 0.1)), bool(sm.get("extrapolate_z", False)))
         self.blender.extrapolate = bool(cfg.get("tracking.predict", True))
         self._last_sample: tuple[float, str] | None = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="loader")

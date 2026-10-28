@@ -178,6 +178,15 @@ def test_blender_extrapolates_between_samples():
     assert b.at(1.01)[0] == pytest.approx(0.0)
 
 
+def test_blender_does_not_extrapolate_depth_by_default():
+    b = ViewpointBlender(blend_s=0.0, latency_s=0.02, max_extrapolate_s=0.1)
+    b.push(np.array([0.0, 0, 600]), np.array([100.0, 100.0, 100.0]), 1.0, 1.0)
+    assert b.at(1.01) == pytest.approx([3.0, 3.0, 600.0])
+    b = ViewpointBlender(blend_s=0.0, latency_s=0.02, max_extrapolate_s=0.1, extrapolate_z=True)
+    b.push(np.array([0.0, 0, 600]), np.array([100.0, 100.0, 100.0]), 1.0, 1.0)
+    assert b.at(1.01)[2] == pytest.approx(603.0)
+
+
 def test_motion_stats():
     s = MotionStats(1.0)
     rng = np.random.default_rng(0)

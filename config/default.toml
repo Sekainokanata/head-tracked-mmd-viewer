@@ -44,6 +44,7 @@ yaw_min_cutoff = 0.5        # 首振り角（距離の補正に使う）
 blend_s = 0.05              # 新しい値が届いたとき、この時定数でなめらかに乗り換える [s]
 latency_s = 0.03            # カメラの遅れを補うための先読み時間 [s]
 max_extrapolate_s = 0.1     # 外挿する時間の上限 [s]
+extrapolate_z = false       # 奥行きも外挿するか（速度の揺れで奥行きが震えるため既定は無効）
 
 [render]
 vsync = true
